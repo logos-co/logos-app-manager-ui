@@ -11,6 +11,9 @@ constexpr int kReadMs = 30 * 1000;
 constexpr int kVerifyMs = 2 * 60 * 1000;
 constexpr int kInstallMs = 5 * 60 * 1000;
 
+// The catalog can fetch an index: up to 30 s over Logos Storage, then HTTP.
+constexpr int kCatalogMs = 45 * 1000;
+
 // One package. package_downloader ends a stalled fetch itself (60 s without
 // progress over Logos Storage, 600 s in all over HTTP) but not a slow one that
 // keeps going, so this only catches a downloader that stopped answering.
