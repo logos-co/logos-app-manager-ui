@@ -10,6 +10,7 @@
 
 #include <logos/installer/IconFetcher.h>
 #include <logos/installer/Installer.h>
+#include <logos/installer/LogosNames.h>
 #include <logos/installer/Trust.h>
 #include <logos/installer/Types.h>
 
@@ -1122,6 +1123,125 @@ TEST(the_details_read_the_keyring_again_once_an_install_ends) {
     CHECK_EQ(a.finished.last().outcome, static_cast<int>(Installer::Outcome::Failed));
     CHECK(a.changes().isEmpty());
     CHECK_EQ(statusOf(trustOf(a, "signer")), QStringLiteral("trusted"));
+}
+
+// ── Logos's names ─────────────────────────────────────────────────────────
+
+namespace {
+
+// Whatever runs these tests holds no names for them: each test says its own.
+[[maybe_unused]] const bool kNoNamesHeld = (logos::trust::setHostReservesLogosNames(false), true);
+
+// The Basecamp that started App Manager holds Logos's names, as every build
+// Logos publishes does (BASECAMP_RESERVES_LOGOS_NAMES).
+struct HoldsNames {
+    HoldsNames() { logos::trust::setHostReservesLogosNames(true); }
+    ~HoldsNames() { logos::trust::setHostReservesLogosNames(false); }
+};
+
+// Acme's wallet_ui in Mine: the name of Logos's app.
+void addAcmesWallet(App& a)
+{
+    a.modules.catalog << signedAt(app(kMine, "wallet_ui", "1.0.0", "A"), 0, kAcmeDid, "Acme");
+}
+
+}  // namespace
+
+// Where Basecamp holds Logos's names, a package under one that Logos didn't
+// sign can't be installed, and the details say so as its dialog will: not
+// that its publisher isn't trusted yet.
+TEST(only_logos_publishes_under_the_names_basecamp_holds) {
+    HoldsNames holds;
+    App a;
+    a.modules.logosNames = {"wallet_ui", "wallet_ui_backend", "signer", "keys"};
+    a.modules.trustedKeys = {kLogosKey};
+    addWallet(a);
+    addAcmesWallet(a);
+    a.manager.load();
+    a.manager.showDetails("wallet_ui", kMine);
+    const QVariantMap own = a.manager.details().value("trust").toMap();
+    CHECK_EQ(statusOf(own), QStringLiteral("invalid"));
+    CHECK(own.value("official").toBool());
+
+    // Logos's own, and what it brings: Acme's newest signer can't come too,
+    // the release Logos signed can.
+    a.manager.showDetails("wallet_ui", kDefault);
+    CHECK_EQ(statusOf(a.manager.details().value("trust").toMap()), QStringLiteral("trusted"));
+    CHECK_EQ(statusOf(trustOf(a, "signer")), QStringLiteral("invalid"));
+    CHECK(trustOf(a, "signer").value("official").toBool());
+    a.manager.selectVersion("signer", kDefault, "1.0.0");
+    CHECK_EQ(statusOf(trustOf(a, "signer")), QStringLiteral("trusted"));
+    // On disk already, it asks nothing.
+    CHECK_EQ(statusOf(trustOf(a, "keys")), QStringLiteral("unsigned"));
+}
+
+// A Basecamp its developer built holds none, whatever package_downloader has
+// read: whoever signed it installs, and the details say who that is.
+TEST(where_basecamp_holds_no_names_the_details_say_who_signed_it) {
+    App a;
+    a.modules.logosNames = {"wallet_ui", "wallet_ui_backend"};
+    a.modules.trustedKeys = {kLogosKey};
+    addAcmesWallet(a);
+    a.manager.load();
+    a.manager.showDetails("wallet_ui", kMine);
+    const QVariantMap own = a.manager.details().value("trust").toMap();
+    CHECK_EQ(statusOf(own), QStringLiteral("untrusted"));
+    CHECK_EQ(own.value("publisher").toString(), QStringLiteral("Acme"));
+    CHECK(!own.value("official").toBool());
+}
+
+// Until package_downloader has read Logos's catalogue, none are held: whoever
+// signed it installs.
+TEST(until_logoss_names_are_read_none_are_held) {
+    HoldsNames holds;
+    App a;
+    a.modules.trustedKeys = {kLogosKey};
+    addAcmesWallet(a);
+    a.manager.load();
+    a.manager.showDetails("wallet_ui", kMine);
+    const QVariantMap own = a.manager.details().value("trust").toMap();
+    CHECK_EQ(statusOf(own), QStringLiteral("untrusted"));
+    CHECK(!own.value("official").toBool());
+}
+
+// Read again with each catalogue load, after the catalogue, which teaches
+// them; the open details follow. They only grow.
+TEST(the_details_follow_the_names_each_load_reads) {
+    HoldsNames holds;
+    App a;
+    a.modules.trustedKeys = {kLogosKey};
+    a.modules.logosNames = {"signer"};
+    addWallet(a);
+    addAcmesWallet(a);
+    a.manager.load();
+    const QStringList calls = a.modules.calls;
+    CHECK(calls.indexOf("getLogosNames") > calls.indexOf("getCatalog"));
+    a.manager.showDetails("wallet_ui", kMine);
+    CHECK_EQ(statusOf(a.manager.details().value("trust").toMap()), QStringLiteral("untrusted"));
+    a.modules.logosNames = {"signer", "wallet_ui"};
+    a.manager.onCatalogChanged();
+    SPIN(20);
+    CHECK(a.manager.details().value("trust").toMap().value("official").toBool());
+    a.modules.logosNames = {"signer"};
+    a.manager.onCatalogChanged();
+    SPIN(20);
+    CHECK(a.manager.details().value("trust").toMap().value("official").toBool());
+}
+
+// A read that fails keeps the names read before.
+TEST(names_that_cant_be_read_keep_the_ones_read_before) {
+    HoldsNames holds;
+    App a;
+    a.modules.trustedKeys = {kLogosKey};
+    a.modules.logosNames = {"wallet_ui"};
+    addAcmesWallet(a);
+    a.manager.load();
+    a.manager.showDetails("wallet_ui", kMine);
+    CHECK(a.manager.details().value("trust").toMap().value("official").toBool());
+    a.modules.failing << "getLogosNames";
+    a.manager.onCatalogChanged();
+    SPIN(20);
+    CHECK(a.manager.details().value("trust").toMap().value("official").toBool());
 }
 
 // An older read answering last holds the keyring as it was before.

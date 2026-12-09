@@ -2,6 +2,7 @@
 
 #include <logos/installer/IconFetcher.h>
 #include <logos/installer/Installer.h>
+#include <logos/installer/LogosNames.h>
 
 #include <QHash>
 #include <QList>
@@ -142,7 +143,8 @@ public:
     // Every role of the open app's row, by name, and `packages`: what it
     // brings (PackageModel::packagesBroughtBy()), an optional one's `selected`
     // included, each with `trust`: who signed it, as Basecamp's install dialog
-    // judges it (trustOfBrought()), once the keyring has answered. The app's
+    // judges it (trustOfBrought()), Logos's names included where Basecamp
+    // holds them (readLogosNames()), once the keyring has answered. The app's
     // own is `trust` too, as what it is. Empty with none open.
     QVariantMap details() const { return m_details; }
     // The version of the open app (its row's), or of a package it brings, and
@@ -204,6 +206,11 @@ private:
     // for each details shown and after what is installed changes: trusting a
     // publisher comes with an install.
     void readTrustedKeys();
+    // Logos's names (LogosNames.h) as package_downloader held them at the
+    // last catalogue load (CatalogClient::logosNames()), where the Basecamp
+    // that started App Manager holds them; none where it doesn't, as a build
+    // its developer made doesn't.
+    void readLogosNames();
     // The open details' picks, for its install ({versions, optional}), and
     // putting them back as they were.
     QVariantMap choicesFor(const QString& name, const QString& repositoryUrl) const;
@@ -225,6 +232,7 @@ private:
     bool m_keysRead = false;      // the last answer read it
     bool m_keysAnswered = false;  // any answer came
     int m_keyReads = 0;           // the newest asked; only its answer counts
+    logos::trust::OfficialNames m_logosNames;
     int m_debounceMs = -1;
     int m_clearDelayMs = -1;
 

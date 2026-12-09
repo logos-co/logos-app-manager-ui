@@ -19,6 +19,7 @@ public:
     void startDownloader(std::function<void(bool)> done) override;
     void listRepositories(std::function<void(const QVariantList&, bool)> done) override;
     void getCatalog(std::function<void(const QVariantList&, bool)> done) override;
+    void getLogosNames(std::function<void(const QStringList&, bool)> done) override;
     void refreshCatalog(std::function<void(const QString& error)> done) override;
     void getDownloadSource(std::function<void(const QString&)> done) override;
     void getStorageState(std::function<void(const QVariantMap&)> done) override;
