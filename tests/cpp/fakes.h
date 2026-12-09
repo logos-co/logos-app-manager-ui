@@ -25,6 +25,8 @@ struct Modules : logos::installer::PackageModules, logos::installer::InstallModu
     QVariantList repositories;
     QVariantList catalog;
     QStringList variants{QStringLiteral("linux-x86_64")};
+    // Logos's names, as getLogosNames reports them.
+    QStringList logosNames;
     QString downloadSource = QStringLiteral("any");
     QVariantMap storage{{"state", "running"}};
     // Reads whose call fails ("getCatalog", ...).
@@ -93,6 +95,12 @@ struct Modules : logos::installer::PackageModules, logos::installer::InstallModu
         calls << "getCatalog";
         const bool read = !failing.contains("getCatalog");
         done(read ? catalog : QVariantList{}, read);
+    }
+    void getLogosNames(std::function<void(const QStringList&, bool)> done) override
+    {
+        calls << "getLogosNames";
+        const bool read = !failing.contains("getLogosNames");
+        done(read ? logosNames : QStringList{}, read);
     }
     void refreshCatalog(std::function<void(const QString&)> done) override
     {

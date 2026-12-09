@@ -12,6 +12,7 @@
 #include <logos/installer/PackageTrust.h>
 #include <logos/installer/RowState.h>
 
+#include <QDebug>
 #include <QPointer>
 #include <QTimer>
 
@@ -124,6 +125,7 @@ void AppManager::setModules(PackageModules* packages, InstallModules* installs, 
     });
     connect(m_catalog, &CatalogClient::loaded, this, &AppManager::loadStateChanged);
     connect(m_catalog, &CatalogClient::loaded, this, &AppManager::readMissingDependencies);
+    connect(m_catalog, &CatalogClient::loaded, this, &AppManager::readLogosNames);
     connect(m_catalog, &CatalogClient::loadFailed, this, [this] {
         emit loadingChanged();
         emit loadStateChanged();
@@ -722,6 +724,18 @@ void AppManager::readTrustedKeys()
     });
 }
 
+void AppManager::readLogosNames()
+{
+    logos::trust::OfficialNames names;
+    if (logos::trust::hostReservesLogosNames() && m_catalog)
+        names = logos::trust::OfficialNames(m_catalog->logosNames());
+    if (names.names == m_logosNames.names) return;
+    qInfo().noquote() << QStringLiteral("AppManager: Logos's names held: %1").arg(names.names.size());
+    m_logosNames = std::move(names);
+    // The keyring may answer as before, and refresh nothing.
+    if (m_keysAnswered && !m_detailsName.isEmpty()) refreshDetails();
+}
+
 void AppManager::refreshDetails()
 {
     QVariantMap details;
@@ -733,7 +747,7 @@ void AppManager::refreshDetails()
         // Nothing said of who signed what until the keyring answers.
         if (m_keysAnswered) {
             const QVariantMap trust =
-                trustOfBrought(*m_model, packages, m_trustedKeys, m_keysRead, m_detailsName);
+                trustOfBrought(*m_model, packages, m_trustedKeys, m_keysRead, m_detailsName, m_logosNames);
             for (QVariant& v : packages) {
                 QVariantMap p = v.toMap();
                 p.insert(QStringLiteral("trust"), trust.value(str(p, "name")));

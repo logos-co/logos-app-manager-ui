@@ -38,6 +38,17 @@ void ModuleCalls::getCatalog(std::function<void(const QVariantList&, bool)> done
         [done](logos::AsyncResult<QVariantList> r) { done(r.value, r.ok()); }, Timeout(kReadMs));
 }
 
+void ModuleCalls::getLogosNames(std::function<void(const QStringList&, bool)> done)
+{
+    m_modules.package_downloader.getLogosNamesAsyncResult(
+        [done](logos::AsyncResult<QVariantList> r) {
+            QStringList names;
+            for (const QVariant& name : std::as_const(r.value)) names << name.toString();
+            done(names, r.ok());
+        },
+        Timeout(kReadMs));
+}
+
 void ModuleCalls::refreshCatalog(std::function<void(const QString&)> done)
 {
     m_modules.package_downloader.refreshCatalogAsyncResult(

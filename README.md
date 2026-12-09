@@ -41,8 +41,16 @@ Who signed what, in the details, is Basecamp's install dialog's judgement and
 words (the library's `Trust.h` and `Trust.js`), on the keyring package_manager
 holds: the release picked for what installs, the copy on disk for what stays.
 Until the keyring answers nothing is said, and a keyring that can't be read
-trusts nobody. It only informs: Basecamp's dialog judges again, with rules of
-its own, and decides.
+trusts nobody. Where the Basecamp that started App Manager keeps Logos's names
+to Logos, as every build Logos publishes does, it says so with
+`BASECAMP_RESERVES_LOGOS_NAMES=1`. A package an app would install under one of
+the names package_downloader has read from Logos's catalogue
+(`getLogosNames()`), or whose backend would run under one, that Logos didn't
+sign is then marked as only Logos's to publish (the library's `LogosNames.h`).
+None are held until package_downloader has read them. A Basecamp that holds
+none (one its developer built, unless asked to, or one in standalone mode)
+says nothing, and installs it whoever signed it. It only informs: Basecamp's
+dialog judges again, with rules of its own, and decides.
 
 All of this is [basecamp-installer-common](https://github.com/logos-co/basecamp-installer-common)'s,
 the library App Manager shares with Package Manager and Basecamp: the package
