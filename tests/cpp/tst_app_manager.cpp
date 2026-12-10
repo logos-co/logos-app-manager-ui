@@ -1145,6 +1145,20 @@ void addAcmesWallet(App& a)
     a.modules.catalog << signedAt(app(kMine, "wallet_ui", "1.0.0", "A"), 0, kAcmeDid, "Acme");
 }
 
+// Each release with the index it came from, as package_downloader sends it: a
+// catalogue Logos's index includes keeps its own.
+QVariantMap listedIn(QVariantMap row, const QString& origin)
+{
+    QVariantList versions = row["versions"].toList();
+    for (QVariant& v : versions) {
+        QVariantMap version = v.toMap();
+        version["originRepositoryUrl"] = origin;
+        v = version;
+    }
+    row["versions"] = versions;
+    return row;
+}
+
 }  // namespace
 
 // Where Basecamp holds Logos's names, a package under one that Logos didn't
@@ -1242,6 +1256,43 @@ TEST(names_that_cant_be_read_keep_the_ones_read_before) {
     a.manager.onCatalogChanged();
     SPIN(20);
     CHECK(a.manager.details().value("trust").toMap().value("official").toBool());
+}
+
+// Logos's own release, not signed yet, says it's in Logos's catalogue; one in
+// a catalogue Logos's index includes, or in another, says it isn't Logos's.
+// Only the words differ: each is refused.
+TEST(an_unsigned_release_in_logoss_own_index_says_so) {
+    HoldsNames holds;
+    App a;
+    a.modules.logosNames = {"wallet_ui", "chat_ui", "notes_ui"};
+    a.modules.trustedKeys = {kLogosKey};
+    a.modules.catalog = {listedIn(app(kDefault, "wallet_ui", "1.0.0", "W"), kDefault),
+                         listedIn(app(kDefault, "chat_ui", "1.0.0", "C"), "https://included"),
+                         listedIn(app(kMine, "notes_ui", "1.0.0", "N"), kMine)};
+    a.manager.load();
+    const auto own = [&a](const QString& name, const QString& repositoryUrl) {
+        a.manager.showDetails(name, repositoryUrl);
+        return a.manager.details().value("trust").toMap();
+    };
+    QVariantMap t = own("wallet_ui", kDefault);
+    CHECK_EQ(statusOf(t), QStringLiteral("invalid"));
+    CHECK(t.value("official").toBool());
+    CHECK(t.value("listedByLogos").toBool());
+    for (const auto& [name, repositoryUrl] : {std::pair{"chat_ui", kDefault}, std::pair{"notes_ui", kMine}}) {
+        t = own(name, repositoryUrl);
+        CHECK_EQ(statusOf(t), QStringLiteral("invalid"));
+        CHECK(t.value("official").toBool());
+        CHECK(!t.value("listedByLogos").toBool());
+    }
+
+    // Logos's index is the one package_downloader's list marks as its default.
+    a.modules.repositories = {QVariantMap{{"url", kDefault}, {"displayName", "Logos"}},
+                              QVariantMap{{"url", kMine}, {"displayName", "Mine"}}};
+    a.manager.onCatalogChanged();
+    SPIN(20);
+    t = own("wallet_ui", kDefault);
+    CHECK_EQ(statusOf(t), QStringLiteral("invalid"));
+    CHECK(!t.value("listedByLogos").toBool());
 }
 
 // An older read answering last holds the keyring as it was before.

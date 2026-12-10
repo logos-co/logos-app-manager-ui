@@ -207,9 +207,10 @@ private:
     // publisher comes with an install.
     void readTrustedKeys();
     // Logos's names (LogosNames.h) as package_downloader held them at the
-    // last catalogue load (CatalogClient::logosNames()), where the Basecamp
-    // that started App Manager holds them; none where it doesn't, as a build
-    // its developer made doesn't.
+    // last catalogue load (CatalogClient::logosNames()), with Logos's own
+    // index (defaultRepositoryUrl()), where the Basecamp that started App
+    // Manager holds them; none where it doesn't, as a build its developer
+    // made doesn't.
     void readLogosNames();
     // The open details' picks, for its install ({versions, optional}), and
     // putting them back as they were.

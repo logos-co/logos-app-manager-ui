@@ -728,8 +728,8 @@ void AppManager::readLogosNames()
 {
     logos::trust::OfficialNames names;
     if (logos::trust::hostReservesLogosNames() && m_catalog)
-        names = logos::trust::OfficialNames(m_catalog->logosNames());
-    if (names.names == m_logosNames.names) return;
+        names = logos::trust::OfficialNames(m_catalog->logosNames(), m_catalog->defaultRepositoryUrl());
+    if (names.names == m_logosNames.names && names.indexUrl == m_logosNames.indexUrl) return;
     qInfo().noquote() << QStringLiteral("AppManager: Logos's names held: %1").arg(names.names.size());
     m_logosNames = std::move(names);
     // The keyring may answer as before, and refresh nothing.
