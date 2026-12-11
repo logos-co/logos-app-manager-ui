@@ -367,6 +367,38 @@ TestCase {
         compare(backSpy.count, 1)
     }
 
+    // Another app's details start at the top, with its name and who signed it,
+    // as do another repository's app under the same name; the same app's,
+    // sent again, stay where they were.
+    function test_another_apps_details_start_at_the_top() {
+        const many = [self()]
+        for (let i = 0; i < 12; ++i)
+            many.push(pkg("dep" + i, { description: "Needed by the wallet." }))
+        const page = makePage(wallet(many))
+        const flick = find(page, "appManager.details.scroll").contentItem
+        verify(flick.contentHeight > flick.height, flick.contentHeight + " > " + flick.height)
+        flick.contentY = flick.contentHeight - flick.height
+        const bottom = flick.contentY
+        verify(bottom > 0)
+
+        page.app = wallet(many)
+        waitForRendering(page)
+        compare(flick.contentY, bottom)
+
+        page.app = Rows.app("chat_ui", { displayName: "Chat", availableVersions: versions(),
+                                         version: "2.0.0", packages: many })
+        waitForRendering(page)
+        compare(flick.contentY, 0)
+
+        flick.contentY = flick.contentHeight - flick.height
+        verify(flick.contentY > 0)
+        page.app = Rows.app("chat_ui", { displayName: "Chat", availableVersions: versions(),
+                                         version: "2.0.0", packages: many,
+                                         repositoryUrl: "https://other.example/logos-repo.json" })
+        waitForRendering(page)
+        compare(flick.contentY, 0)
+    }
+
     // ── What installing it brings, as the Add Application dialog showed it ──
 
     function pkg(name, extra) {

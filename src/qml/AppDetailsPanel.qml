@@ -52,6 +52,10 @@ Rectangle {
         readonly property string name: app.name || ""
         readonly property string displayName: app.displayName || name
         readonly property string repositoryUrl: app.repositoryUrl || ""
+        // Another app's details start at the top, not where the last one was
+        // left; so do another repository's app under the same name.
+        readonly property string shownApp: repositoryUrl + "\n" + name
+        onShownAppChanged: scroll.contentItem.contentY = 0
         readonly property bool installed: app.isInstalled === true
         readonly property string installedVersion: app.installedVersion || ""
 
@@ -205,6 +209,7 @@ Rectangle {
 
         LogosScrollView {
             id: scroll
+            objectName: "appManager.details.scroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
