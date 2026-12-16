@@ -372,9 +372,12 @@ bool AppManager::install(const QString& name, const QString& repositoryUrl)
     }
 }
 
-bool AppManager::openByName(const QString& name, bool andInstall, const QString& repositoryUrl)
+bool AppManager::openByName(const QString& name, bool andInstall, const QString& repositoryUrl,
+                            const QString& version, const QString& rootHash)
 {
     if (name.isEmpty() || name == kShell || !m_catalog) return false;
+    if (!version.isEmpty() || !rootHash.isEmpty())
+        return openPinned(name, andInstall, repositoryUrl, version, rootHash);
     // The repository it was picked from, before the rest.
     QStringList order = m_catalog->sourceOrder();
     if (order.removeAll(repositoryUrl) > 0) order.prepend(repositoryUrl);
@@ -388,6 +391,58 @@ bool AppManager::openByName(const QString& name, bool andInstall, const QString&
         return true;
     }
     return false;
+}
+
+bool AppManager::openPinned(const QString& name, bool andInstall, const QString& repositoryUrl,
+                            const QString& version, const QString& rootHash)
+{
+    if (repositoryUrl.isEmpty()) {
+        qWarning().noquote()
+            << QStringLiteral("AppManager: apps.install for %1 pinned without repositoryUrl").arg(name);
+        return false;
+    }
+    if (!fromEnabledSource(repositoryUrl)) {
+        qWarning().noquote()
+            << QStringLiteral("AppManager: apps.install for %1 in %2: repository disabled")
+                   .arg(name, repositoryUrl);
+        return false;
+    }
+    const int row = m_model->rowOf(name, repositoryUrl);
+    const QVariantMap r = row >= 0 ? m_model->rowAt(row) : QVariantMap();
+    if (row < 0 || !isApp(r)) {
+        qWarning().noquote()
+            << QStringLiteral("AppManager: apps.install for %1 in %2: not listed")
+                   .arg(name, repositoryUrl);
+        return false;
+    }
+    const QVariantList versions = r.value(QStringLiteral("availableVersions")).toList();
+    int match = -1;
+    bool versionListed = false;
+    for (int i = 0; i < versions.size(); ++i) {
+        const QVariantMap entry = versions.at(i).toMap();
+        if (!version.isEmpty() && str(entry, "version") != version) continue;
+        versionListed = true;
+        if (!rootHash.isEmpty() && str(entry, "rootHash") != rootHash) continue;
+        match = i;
+        break;
+    }
+    if (match < 0) {
+        if (!version.isEmpty() && !versionListed) {
+            qWarning().noquote()
+                << QStringLiteral("AppManager: apps.install for %1 in %2: version %3 not listed")
+                       .arg(name, repositoryUrl, version);
+        } else {
+            qWarning().noquote()
+                << QStringLiteral("AppManager: apps.install for %1 in %2: root differs")
+                       .arg(name, repositoryUrl);
+        }
+        return false;
+    }
+    // Select the pinned release before opening details so Install installs it.
+    m_model->selectVersion(row, match);
+    showDetails(name, repositoryUrl);
+    if (andInstall) install(name, repositoryUrl);
+    return true;
 }
 
 bool AppManager::uninstall(const QString& name, const QString& repositoryUrl)
@@ -426,16 +481,24 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
     const QString name = params.value(QStringLiteral("name")).toString();
     // Where it was picked, when the request says: two repositories can list it.
     const QString repositoryUrl = params.value(QStringLiteral("repositoryUrl")).toString();
+    const QString version = params.value(QStringLiteral("version")).toString();
+    const QString rootHash = params.value(QStringLiteral("rootHash")).toString();
+    if ((!version.isEmpty() || !rootHash.isEmpty()) && repositoryUrl.isEmpty()) {
+        qWarning().noquote()
+            << QStringLiteral("AppManager: apps.install for %1 pinned without repositoryUrl").arg(name);
+        respond(false, QStringLiteral("failed"));
+        return true;
+    }
     // Basecamp's own request is the person's click there. Another app's only
     // shows the app: its install is the person's to ask for, here.
     const bool andInstall = requester == kShell;
     if (m_catalog && m_catalog->hasLoaded() && !loading()) {
-        const bool taken = openByName(name, andInstall, repositoryUrl);
+        const bool taken = openByName(name, andInstall, repositoryUrl, version, rootHash);
         respond(taken, taken ? QString() : QStringLiteral("failed"));
         return true;
     }
     const int id = ++m_nextDelivery;
-    m_deliveries.append({id, name, repositoryUrl, andInstall, std::move(respond)});
+    m_deliveries.append({id, name, repositoryUrl, version, rootHash, andInstall, std::move(respond)});
     QTimer::singleShot(m_deliveryTimeoutMs, this, [this, id] {
         for (int i = 0; i < m_deliveries.size(); ++i) {
             if (m_deliveries.at(i).id != id) continue;
@@ -451,7 +514,7 @@ void AppManager::takeDeliveries()
 {
     const QList<Delivery> waiting = std::exchange(m_deliveries, {});
     for (const Delivery& d : waiting) {
-        const bool taken = openByName(d.name, d.install, d.repositoryUrl);
+        const bool taken = openByName(d.name, d.install, d.repositoryUrl, d.version, d.rootHash);
         d.respond(taken, taken ? QString() : QStringLiteral("failed"));
     }
 }

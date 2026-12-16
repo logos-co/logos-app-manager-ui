@@ -124,11 +124,16 @@ public:
     bool uninstall(const QString& name, const QString& repositoryUrl);
 
     // An intent this app provides, delivered through intents_module:
-    // apps.install {name, repositoryUrl}, answered through `respond` once
-    // taken on (an app just started waits for its catalog): its details, from
-    // `repositoryUrl` when it has it as an app (the one it was picked from),
-    // else the first repository that does, and for Basecamp's own request
-    // (`requester` main_ui), the person's click there, install() too;
+    // apps.install {name, repositoryUrl?, version?, rootHash?}, answered
+    // through `respond` once taken on (an app just started waits for its
+    // catalog): its details, from `repositoryUrl` when it has it as an app
+    // (the one it was picked from), else the first repository that does, and
+    // for Basecamp's own request (`requester` main_ui), the person's click
+    // there, install() too. With `version` or `rootHash` (64-char lowercase
+    // hex), the request is pinned: `repositoryUrl` is required and must be
+    // enabled, with no fallback to other repositories, and the matching
+    // release is selected before showing its details (no match answers
+    // `failed` and shows nothing).
     // apps.search {query}, the page searching for it. False for an intent it
     // doesn't provide.
     using Respond = std::function<void(bool ok, const QString& error)>;
@@ -178,6 +183,8 @@ private:
         int id = 0;
         QString name;
         QString repositoryUrl;
+        QString version;
+        QString rootHash;
         bool install = false;
         Respond respond;
     };
@@ -185,7 +192,11 @@ private:
     int rowOf(const QString& name, const QString& repositoryUrl) const;
     // `name`'s details, from `repositoryUrl` when it has it as an app, else
     // the first repository that does, and with `install`, install() too.
-    bool openByName(const QString& name, bool install, const QString& repositoryUrl = {});
+    // With `version` or `rootHash`, pinned to that repository and release.
+    bool openByName(const QString& name, bool install, const QString& repositoryUrl = {},
+                    const QString& version = {}, const QString& rootHash = {});
+    bool openPinned(const QString& name, bool install, const QString& repositoryUrl,
+                    const QString& version, const QString& rootHash);
     // An app: ui_qml, and not the shell.
     static bool isApp(const QVariantMap& row);
     static bool isApp(const QString& type, const QString& name);
