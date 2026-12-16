@@ -65,6 +65,7 @@ AppManagerBackend::AppManagerBackend(QObject* parent)
             [this](const QString& error) { emit loadFailed(error); });
     connect(m_manager, &AppManager::searchRequested, this,
             [this](const QString& query) { emit searchRequested(query); });
+    connect(m_manager, &AppManager::batchesChanged, this, [this] { setBatches(m_manager->batches()); });
 
     // The filters the view pushes.
     connect(this, &AppManagerUiSimpleSource::searchTextChanged, this,

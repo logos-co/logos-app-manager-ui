@@ -44,6 +44,10 @@ class AppManagerUi
 
     // The open app's row, every role by name; empty with none open.
     PROP(QVariantMap details READONLY)
+    // Batches from Basecamp's link dialog, by repository URL:
+    // {state, total, done, failed, current, position, percent}
+    // (AppManager::batches()). The repository's title row shows its own.
+    PROP(QVariantMap batches READONLY)
     // Role name to id in `apps`, for reading the model by hand (tests).
     PROP(QVariantMap appRoleIds READONLY)
 
