@@ -29,7 +29,8 @@
       "intent": "apps.install",
       "handoff": true,
       "params": [{"name": "name", "type": "string", "required": true},
-                 {"name": "repositoryUrl", "type": "string", "required": false}]
+                 {"name": "repositoryUrl", "type": "string", "required": false},
+                 {"name": "names", "type": "array", "required": false}]
     },
     {
       "intent": "apps.search",

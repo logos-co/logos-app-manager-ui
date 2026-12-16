@@ -14,6 +14,8 @@ Flow {
     // ─── Public API ───
     property var model: null
     property string viewMode: "grid"
+    // The backend's batches, by repository URL (a section's key).
+    property var batches: ({})
     // `current`: installed, and nothing it brings needs a change.
     signal appClicked(string name, string repositoryUrl, bool current)
     signal openRequested(string name)
@@ -53,6 +55,7 @@ Flow {
                     objectName: "appManager.section." + (cell.row.sectionKey || "")
                     title: cell.row.sectionTitle || ""
                     count: cell.row.sectionCount || 0
+                    progress: (root.batches || {})[cell.row.sectionKey || ""]
                     first: index === 0
                 }
             }
