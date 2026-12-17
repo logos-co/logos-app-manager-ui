@@ -131,7 +131,7 @@ public:
     // (`requester` main_ui), the person's click there, install() too;
     // apps.search {query}, the page searching for it. False for an intent it
     // doesn't provide.
-    using Respond = std::function<void(bool ok, const QString& error)>;
+    using Respond = std::function<void(bool ok, const QString& error, const QVariantMap& result)>;
     static bool provides(const QString& intent);
     bool deliver(const QString& intent, const QVariantMap& params, const QString& requester,
                  Respond respond);
@@ -148,6 +148,8 @@ public:
     // repository.
     QVariantMap batches() const;
     static constexpr int kMaxBatch = 20;
+    // How much of an install's error a batch's answer carries.
+    static constexpr int kMaxResultError = 2000;
     // For tests: how long a batch waits for its apps to be listed, and how
     // long a finished one stays.
     void setBatchWaitTimeout(int ms) { m_batchWaitMs = ms; }
@@ -208,6 +210,10 @@ private:
         QString current;
         bool running = true;
         quint64 serial = 0;
+        // Basecamp's request, answered when the batch is over with `results`:
+        // [{name, outcome, error}] in the order they were tried.
+        Respond respond;
+        QVariantList results;
     };
     struct PendingBatch {
         quint64 serial = 0;
@@ -218,7 +224,7 @@ private:
     bool deliverBatch(const QVariantMap& params, const QString& requester, Respond respond);
     // Every name is an app of `repositoryUrl` the list has now.
     bool batchListed(const QString& repositoryUrl, const QStringList& names) const;
-    void beginBatch(const QString& repositoryUrl, const QStringList& names);
+    void beginBatch(const QString& repositoryUrl, const QStringList& names, Respond respond);
     void runBatch(const QString& repositoryUrl);
     void takePendingBatches(bool deadline, quint64 serial = 0);
     QHash<QString, Batch> m_batches;
