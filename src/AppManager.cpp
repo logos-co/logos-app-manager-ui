@@ -150,6 +150,12 @@ void AppManager::setModules(PackageModules* packages, InstallModules* installs, 
                     it->current.clear();
                     if (outcome == Installer::Outcome::Done) ++it->done;
                     else ++it->failed;
+                    it->results << QVariantMap{
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("outcome"), outcome == Installer::Outcome::Done ? QStringLiteral("installed")
+                                                    : outcome == Installer::Outcome::Cancelled
+                                                        ? QStringLiteral("cancelled") : QStringLiteral("failed")},
+                        {QStringLiteral("error"), error.left(kMaxResultError)}};
                     const QString repositoryUrl = it.key();
                     QTimer::singleShot(0, this, [this, repositoryUrl] { runBatch(repositoryUrl); });
                     emit batchesChanged();
@@ -447,7 +453,7 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
     if (intent == kAppsSearch) {
         closeDetails();
         emit searchRequested(params.value(QStringLiteral("query")).toString());
-        respond(true, {});
+        respond(true, {}, {});
         return true;
     }
     const QString name = params.value(QStringLiteral("name")).toString();
@@ -458,7 +464,7 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
     const bool andInstall = requester == kShell;
     if (m_catalog && m_catalog->hasLoaded() && !loading()) {
         const bool taken = openByName(name, andInstall, repositoryUrl);
-        respond(taken, taken ? QString() : QStringLiteral("failed"));
+        respond(taken, taken ? QString() : QStringLiteral("failed"), {});
         return true;
     }
     const int id = ++m_nextDelivery;
@@ -467,7 +473,7 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
         for (int i = 0; i < m_deliveries.size(); ++i) {
             if (m_deliveries.at(i).id != id) continue;
             const Respond respond = m_deliveries.takeAt(i).respond;
-            respond(false, QStringLiteral("failed"));
+            respond(false, QStringLiteral("failed"), {});
             return;
         }
     });
@@ -482,7 +488,7 @@ bool AppManager::deliverBatch(const QVariantMap& params, const QString& requeste
     // app's would be an install nobody here was asked about.
     if (requester != kShell) {
         qWarning().noquote() << "AppManager: a batch install from" << requester << "refused";
-        respond(false, QStringLiteral("bad_request"));
+        respond(false, QStringLiteral("bad_request"), {});
         return true;
     }
     const QString repositoryUrl = params.value(QStringLiteral("repositoryUrl")).toString();
@@ -492,17 +498,17 @@ bool AppManager::deliverBatch(const QVariantMap& params, const QString& requeste
         if (!n.isEmpty() && n != kShell && !names.contains(n)) names.append(n);
     }
     if (repositoryUrl.isEmpty() || names.isEmpty() || names.size() > kMaxBatch) {
-        respond(false, QStringLiteral("bad_request"));
+        respond(false, QStringLiteral("bad_request"), {});
         return true;
     }
     // One at a time per repository, so its count says what it means.
     if (m_batches.contains(repositoryUrl) && m_batches.value(repositoryUrl).running) {
-        respond(false, QStringLiteral("failed"));
+        respond(false, QStringLiteral("failed"), {});
         return true;
     }
     for (const PendingBatch& p : std::as_const(m_pendingBatches))
         if (p.repositoryUrl == repositoryUrl) {
-            respond(false, QStringLiteral("failed"));
+            respond(false, QStringLiteral("failed"), {});
             return true;
         }
     // The repository was just added: the list may not have it yet. It waits
@@ -539,21 +545,21 @@ void AppManager::takePendingBatches(bool deadline, quint64 serial)
         for (const QString& n : std::as_const(taken.names))
             if (m_model->rowOf(n, taken.repositoryUrl) >= 0) any = true;
         if (!any) {
-            taken.respond(false, QStringLiteral("failed"));
+            taken.respond(false, QStringLiteral("failed"), {});
             continue;
         }
-        beginBatch(taken.repositoryUrl, taken.names);
-        taken.respond(true, {});
+        beginBatch(taken.repositoryUrl, taken.names, std::move(taken.respond));
     }
 }
 
-void AppManager::beginBatch(const QString& repositoryUrl, const QStringList& names)
+void AppManager::beginBatch(const QString& repositoryUrl, const QStringList& names, Respond respond)
 {
     qInfo().noquote() << "AppManager: installing" << names.size() << "apps from" << repositoryUrl
                       << "as Basecamp's link dialog asked";
     Batch b;
     b.names = names;
     b.serial = ++m_batchSerial;
+    b.respond = std::move(respond);
     m_batches.insert(repositoryUrl, b);
     emit batchesChanged();
     runBatch(repositoryUrl);
@@ -566,8 +572,14 @@ void AppManager::runBatch(const QString& repositoryUrl)
     while (it->next < it->names.size()) {
         const QString name = it->names.at(it->next++);
         const int row = m_model->rowOf(name, repositoryUrl);
+        const auto result = [&it, &name](const char* outcome) {
+            it->results << QVariantMap{{QStringLiteral("name"), name},
+                                       {QStringLiteral("outcome"), QString::fromLatin1(outcome)},
+                                       {QStringLiteral("error"), QString()}};
+        };
         if (row < 0) {
             ++it->failed;
+            result("not_listed");
             continue;
         }
         it->current = name;   // before install(): its finished() may come at once
@@ -577,13 +589,21 @@ void AppManager::runBatch(const QString& repositoryUrl)
         }
         // Nothing to do: installed already, or it can't be installed here.
         it->current.clear();
-        if (isInstalledRow(m_model->rowAt(row))) ++it->done;
-        else ++it->failed;
+        if (isInstalledRow(m_model->rowAt(row))) {
+            ++it->done;
+            result("installed_already");
+        } else {
+            ++it->failed;
+            result("unavailable");
+        }
     }
     it->running = false;
     qInfo().noquote() << "AppManager: batch from" << repositoryUrl << "ended:" << it->done
                       << "installed," << it->failed << "not";
     emit batchesChanged();
+    // Basecamp's request is answered now, with what became of each.
+    if (const Respond respond = std::exchange(it->respond, {}))
+        respond(true, {}, {{QStringLiteral("results"), it->results}});
     if (it->failed > 0) return;
     const quint64 serial = it->serial;
     QTimer::singleShot(m_batchClearMs, this, [this, repositoryUrl, serial] {
@@ -633,7 +653,7 @@ void AppManager::takeDeliveries()
     const QList<Delivery> waiting = std::exchange(m_deliveries, {});
     for (const Delivery& d : waiting) {
         const bool taken = openByName(d.name, d.install, d.repositoryUrl);
-        d.respond(taken, taken ? QString() : QStringLiteral("failed"));
+        d.respond(taken, taken ? QString() : QStringLiteral("failed"), {});
     }
 }
 

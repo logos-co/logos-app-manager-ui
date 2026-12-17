@@ -109,8 +109,11 @@ void AppManagerBackend::onContextReady()
                                 Timeout(kIntentCallMs));
         },
         this);
-    m_respond = [intents](const QString& dispatch, bool ok, const QString& error) mutable {
-        intents.respondAsync(dispatch, ok, QStringLiteral("{}"), error, [](const QString&) {},
+    m_respond = [intents](const QString& dispatch, bool ok, const QString& error,
+                          const QVariantMap& result) mutable {
+        const QString data = QString::fromUtf8(
+            QJsonDocument(QJsonObject::fromVariantMap(result)).toJson(QJsonDocument::Compact));
+        intents.respondAsync(dispatch, ok, data, error, [](const QString&) {},
                              Timeout(kIntentCallMs));
     };
 
@@ -183,8 +186,9 @@ QString AppManagerBackend::deliver(const QString& dispatch, const QString& inten
     QMetaObject::invokeMethod(this, [self, dispatch, intent, params, requester] {
         if (!self || !self->m_manager) return;
         const auto respond = self->m_respond;
-        self->m_manager->deliver(intent, params, requester, [respond, dispatch](bool ok, const QString& error) {
-            respond(dispatch, ok, error);
+        self->m_manager->deliver(intent, params, requester,
+                                 [respond, dispatch](bool ok, const QString& error, const QVariantMap& result) {
+            respond(dispatch, ok, error, result);
         });
     }, Qt::QueuedConnection);
     return QStringLiteral("{\"ok\":true}");

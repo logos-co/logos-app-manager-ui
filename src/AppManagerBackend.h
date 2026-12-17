@@ -56,5 +56,5 @@ private:
     std::unique_ptr<appmanager::ModuleCalls> m_calls;
     logos::installer::IntentConsent* m_consent = nullptr;
     // intents_module's respond(dispatch, ok, "{}", error).
-    std::function<void(const QString& dispatch, bool ok, const QString& error)> m_respond;
+    std::function<void(const QString& dispatch, bool ok, const QString& error, const QVariantMap& result)> m_respond;
 };
