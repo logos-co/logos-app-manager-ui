@@ -413,6 +413,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     model: root.apps
                                     viewMode: d.viewMode
+                                    batches: root.backend && root.backend.batches ? root.backend.batches : ({})
                                     onAppClicked: (name, repositoryUrl, current) =>
                                         d.activate(name, repositoryUrl, current)
                                     onOpenRequested: (name) => root.openRequested(name)
