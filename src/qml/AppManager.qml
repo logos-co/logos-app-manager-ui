@@ -7,7 +7,7 @@ import Logos.Theme
 // reads the catalog and makes every change, each approved by Basecamp first;
 // this view asks it, and asks the shell to open an app or Settings →
 // Repositories.
-Rectangle {
+Item {
     id: root
     objectName: "appManager"
 
@@ -19,8 +19,6 @@ Rectangle {
 
     // The welcome page's search, handed over with the result that led here.
     function applySearch(query) { view.applySearch(query) }
-
-    color: Theme.palette.background
 
     QtObject {
         id: d

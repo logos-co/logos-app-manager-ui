@@ -12,7 +12,7 @@ import "Installer/Downloads.js" as Downloads
 // The App Manager's page: the apps of every repository, a section each, the
 // ones installed from a file last; categories beside them; search, the
 // install-state tabs and a grid or a list; an app's details beside the apps.
-Rectangle {
+LogosSurface {
     id: root
     // For UI tests: `loading` says when the catalog is in.
     objectName: "appManager.view"
@@ -126,6 +126,8 @@ Rectangle {
         function onSearchRequested(query) { header.openSearch(query) }
     }
 
+    // The theme's page background; the details panel's frame continues it.
+    slot: "background"
     color: Theme.palette.background
 
     ColumnLayout {
