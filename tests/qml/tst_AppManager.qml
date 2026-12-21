@@ -1,11 +1,13 @@
 import QtQuick
 import QtTest
 
+import Logos.Theme
+
 import "../../src/qml"
 import "Rows.js" as Rows
 
-// The App Manager as the host loads it: what it asks the shell, and the
-// details page.
+// The App Manager as the host loads it: what it asks the shell, the details
+// page, and its page background.
 TestCase {
     id: testCase
     name: "AppManager"
@@ -146,5 +148,18 @@ TestCase {
         tryVerify(() => toast.visible)
         compare(toast.title, "Couldn't reload the apps")
         compare(toast.message, "Couldn't read the catalog. The list is the one from before.")
+    }
+
+    // A theme's gradient is the design system's to draw (no registry here):
+    // the page asks for it and counts as the page its side panel follows.
+    function test_the_page_paints_the_theme_background() {
+        const pages = Theme._backgroundPages
+        const app = makeApp()
+        const page = find(app, "appManager.view")
+        compare(page.slot, "background")
+        compare(page.width, app.width)
+        compare(page.height, app.height)
+        verify(Qt.colorEqual(page.fillItem.color, Theme.palette.background))
+        compare(Theme._backgroundPages, pages + 1)
     }
 }
