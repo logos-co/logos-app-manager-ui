@@ -742,7 +742,13 @@ TestCase {
         const words = find(line, "trust.lineWords")
         compare(words.text, "Signed by Logos")
         const icon = find(line, "trust.markIcon")
-        compare(String(icon.source), String(LogosIcons.check))
+        compare(String(icon.source), String(LogosIcons.unthemed.check))
+        // Under a pack that draws check and warning its own way, the mark
+        // keeps the design system's.
+        const pack = { check: "pack-check.svg", warning: "pack-warning.svg",
+                       unthemed: { check: "own-check.svg", warning: "own-warning.svg" } }
+        compare(String(icon.parent.iconFor({ status: "trusted", publisher: "Logos" }, pack)), "own-check.svg")
+        compare(String(icon.parent.iconFor({ status: "untrusted", publisher: "Acme" }, pack)), "own-warning.svg")
         const name = find(page, "appManager.details.name")
         const left = icon.mapToItem(page, 0, 0).x
         const right = words.mapToItem(page, 0, 0).x + words.contentWidth
@@ -752,7 +758,7 @@ TestCase {
         page = makePage(wallet([self()], { trust: { status: "untrusted", publisher: "Acme" } }))
         line = find(page, "appManager.details.trust")
         compare(find(line, "trust.lineWords").text, "Signed by a publisher you don't trust yet")
-        compare(String(find(line, "trust.markIcon").source), String(LogosIcons.warning))
+        compare(String(find(line, "trust.markIcon").source), String(LogosIcons.unthemed.warning))
 
         // Until it is judged, nothing is said.
         page = makePage(wallet([self()]))

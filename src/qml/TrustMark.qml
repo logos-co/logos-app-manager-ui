@@ -17,6 +17,12 @@ Item {
 
     readonly property string description: Trust.description(root.verdict)
 
+    // The design system's own tick and warning, never a theme's: a pack
+    // could draw its warning as a tick. `icons` is LogosIcons.
+    function iconFor(verdict, icons) {
+        return Trust.isCheck(verdict) ? icons.unthemed.check : icons.unthemed.warning
+    }
+
     visible: description.length > 0
     implicitWidth: 14
     implicitHeight: 14
@@ -42,7 +48,7 @@ Item {
     LogosIcon {
         objectName: "trust.markIcon"
         anchors.fill: parent
-        source: Trust.isCheck(root.verdict) ? LogosIcons.check : LogosIcons.warning
+        source: root.iconFor(root.verdict, LogosIcons)
         brightness: 1.0
         color: d.tint
     }
