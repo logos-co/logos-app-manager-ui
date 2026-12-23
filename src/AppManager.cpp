@@ -29,7 +29,7 @@ namespace {
 const QString kAll = QStringLiteral("All");
 const QString kAppsInstall = QStringLiteral("apps.install");
 const QString kAppsSearch = QStringLiteral("apps.search");
-const QString kAppsInstallBatch = QStringLiteral("apps.installBatch");
+const QString kAppsInstallBatch = QStringLiteral("apps.install_batch");
 const QString kLocal = QStringLiteral("local");
 const QString kShell = QStringLiteral("main_ui");
 

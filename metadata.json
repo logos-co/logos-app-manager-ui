@@ -32,7 +32,7 @@
                  {"name": "repositoryUrl", "type": "string", "required": false}]
     },
     {
-      "intent": "apps.installBatch",
+      "intent": "apps.install_batch",
       "handoff": true,
       "params": [{"name": "repositoryUrl", "type": "string", "required": true},
                  {"name": "names", "type": "array", "required": true}],

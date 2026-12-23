@@ -562,7 +562,7 @@ TEST(a_delivery_that_waits_too_long_fails_once) {
 TEST(it_provides_its_intents_as_it_declares) {
     CHECK(AppManager::provides(QStringLiteral("apps.install")));
     CHECK(AppManager::provides(QStringLiteral("apps.search")));
-    CHECK(AppManager::provides(QStringLiteral("apps.installBatch")));
+    CHECK(AppManager::provides(QStringLiteral("apps.install_batch")));
     CHECK(!AppManager::provides(QStringLiteral("packages.install")));
     CHECK(!AppManager::provides(QStringLiteral("packages.show")));
 
@@ -573,8 +573,26 @@ TEST(it_provides_its_intents_as_it_declares) {
         QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("provides")).toArray();
     for (const QJsonValue& v : provides) declared << v.toObject().value(QStringLiteral("intent")).toString();
     declared.sort();
-    CHECK_EQ(declared, (QStringList{QStringLiteral("apps.install"), QStringLiteral("apps.installBatch"),
+    CHECK_EQ(declared, (QStringList{QStringLiteral("apps.install"), QStringLiteral("apps.install_batch"),
                                     QStringLiteral("apps.search")}));
+}
+
+// Basecamp drops a provides entry whose name fails the platform's intent-name
+// grammar (2-4 dot-separated segments, 3-64 characters, each lowercase,
+// starting with a letter, single underscores between letters or digits),
+// with only a log line, and a request for it is then never answered.
+TEST(every_intent_it_declares_passes_the_name_grammar) {
+    QFile metadata(QStringLiteral(APP_SOURCE_DIR "/../metadata.json"));
+    CHECK(metadata.open(QIODevice::ReadOnly));
+    const QRegularExpression grammar(QStringLiteral("^[a-z][a-z0-9]*(_[a-z0-9]+)*(\\.[a-z][a-z0-9]*(_[a-z0-9]+)*){1,3}$"));
+    const QJsonArray provides =
+        QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("provides")).toArray();
+    CHECK(!provides.isEmpty());
+    for (const QJsonValue& v : provides) {
+        const QString name = v.toObject().value(QStringLiteral("intent")).toString();
+        CHECK(name.size() >= 3 && name.size() <= 64);
+        CHECK(grammar.match(name).hasMatch());
+    }
 }
 
 TEST(apps_search_closes_the_details_and_searches) {
@@ -1488,7 +1506,7 @@ std::shared_ptr<BatchAnswer> shellAsksBatch(App& a, const QString& repositoryUrl
     auto answer = std::make_shared<BatchAnswer>();
     QVariantList list;
     for (const QString& n : names) list << n;
-    a.manager.deliver("apps.installBatch", {{"repositoryUrl", repositoryUrl}, {"names", list}},
+    a.manager.deliver("apps.install_batch", {{"repositoryUrl", repositoryUrl}, {"names", list}},
                       requester, [answer](bool ok, const QString& e, const QVariantMap& result) {
                           answer->answered = true;
                           answer->ok = ok;
