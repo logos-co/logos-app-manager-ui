@@ -16,21 +16,24 @@ ColumnLayout {
     // {state, total, done, failed, position, percent} (AppManager::batches()).
     property var progress: undefined
 
+    spacing: 0
+
     QtObject {
         id: d
 
         readonly property bool hasProgress: !!root.progress && root.progress.total > 0
         readonly property bool installing: d.hasProgress && root.progress.state === "installing"
-        readonly property string progressText: !d.hasProgress ? ""
-            : d.installing ? qsTr("Installing %1 of %2 · %3%").arg(root.progress.position)
-                                 .arg(root.progress.total).arg(root.progress.percent)
-            : root.progress.failed > 0 ? qsTr("Installed %1 of %2 · %3 not installed")
-                                             .arg(root.progress.done).arg(root.progress.total)
-                                             .arg(root.progress.failed)
-            : qsTr("Installed %1 of %2").arg(root.progress.done).arg(root.progress.total)
-    }
 
-    spacing: 0
+        function progressText() {
+            if (!d.hasProgress) return ""
+            const p = root.progress
+            if (d.installing)
+                return qsTr("Installing %1 of %2 · %3%").arg(p.position).arg(p.total).arg(p.percent)
+            if (p.failed > 0)
+                return qsTr("Installed %1 of %2 · %3 not installed").arg(p.done).arg(p.total).arg(p.failed)
+            return qsTr("Installed %1 of %2").arg(p.done).arg(p.total)
+        }
+    }
 
     RowLayout {
         Layout.fillWidth: true
@@ -55,10 +58,25 @@ ColumnLayout {
             }
         }
 
-        // One line for the whole batch, on the title's own row.
+        LogosText {
+            objectName: "appSection.count"
+            text: "(" + root.count + ")"
+            font.pixelSize: Theme.typography.secondaryText
+            color: Theme.palette.textTertiary
+        }
+    }
+
+    // The batch, on a line of its own under the title, so at a phone's width
+    // neither the repository's name nor the count gives way to the other.
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: Theme.spacing.small
+        visible: d.hasProgress
+        spacing: Theme.spacing.small
+
         LogosProgressBar {
             objectName: "appSection.progressBar"
-            Layout.preferredWidth: Theme.spacing.large * 4
+            Layout.preferredWidth: 80
             Layout.alignment: Qt.AlignVCenter
             visible: d.installing
             from: 0
@@ -68,18 +86,12 @@ ColumnLayout {
 
         LogosText {
             objectName: "appSection.progress"
-            visible: d.hasProgress
-            text: d.progressText
+            text: d.progressText()
+            elide: Text.ElideRight
+            Layout.fillWidth: true
             font.pixelSize: Theme.typography.secondaryText
             color: d.hasProgress && !d.installing && root.progress.failed > 0
                    ? Theme.palette.error : Theme.palette.textSecondary
-        }
-
-        LogosText {
-            objectName: "appSection.count"
-            text: "(" + root.count + ")"
-            font.pixelSize: Theme.typography.secondaryText
-            color: Theme.palette.textTertiary
         }
     }
 

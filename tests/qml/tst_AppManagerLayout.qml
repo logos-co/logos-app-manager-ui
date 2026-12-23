@@ -123,6 +123,30 @@ TestCase {
         noneOverTheSides(view)
     }
 
+    // A batch in progress on a section with a long, real repository name: at
+    // phone width the name gives way but stays, and so does the progress.
+    function test_a_batch_on_a_long_title_fits_data() {
+        return [360, 390, 700, 1280].map(w => ({ tag: String(w), width: w }))
+    }
+    function test_a_batch_on_a_long_title_fits(data) {
+        const title = "Zaki Bazaar — The finest (and coarsest) modules from across the lands"
+        backend.batches = ({ [Rows.repo]: { state: "installing", total: 3, done: 1, failed: 0,
+                                            position: 2, percent: 45, current: "notes_ui" } })
+        const apps = [Rows.app("notes_ui", { displayName: "Notes" }),
+                      Rows.app("mail_ui", { displayName: "Mail" })]
+        const view = makeView(data.width, [Rows.section(Rows.repo, title, apps.length)].concat(apps))
+        const header = find(view, "appManager.section." + Rows.repo)
+        const name = findChild(header, "appSection.title")
+        const progress = findChild(header, "appSection.progress")
+        const bar = findChild(header, "appSection.progressBar")
+        verify(progress.visible && bar.visible)
+        // The name gives way only so far, and the progress not at all.
+        verify(name.width >= Math.min(name.implicitWidth, 100), "title " + name.width)
+        verify(!progress.truncated, "progress " + progress.width + " < " + progress.implicitWidth)
+        if (data.width >= 1280) verify(!name.truncated, "a desktop shows the whole name")
+        noneOverTheSides(view)
+    }
+
     // A dev build's notice, link and all, wraps (logos-basecamp#328).
     function test_a_dev_build_fits_data() {
         return [360, 390, 700, 1280].map(w => ({ tag: String(w), width: w }))
