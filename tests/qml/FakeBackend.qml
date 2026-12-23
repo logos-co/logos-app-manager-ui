@@ -30,6 +30,8 @@ QtObject {
     property int installState: 0
     property bool showUnavailable: false
     property var details: ({})
+    // AppManager::batches(): a batch from Basecamp's link dialog, by repository URL.
+    property var batches: ({})
 
     property var calls: []
 

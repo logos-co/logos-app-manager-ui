@@ -32,6 +32,13 @@
                  {"name": "repositoryUrl", "type": "string", "required": false}]
     },
     {
+      "intent": "apps.install_batch",
+      "handoff": true,
+      "params": [{"name": "repositoryUrl", "type": "string", "required": true},
+                 {"name": "names", "type": "array", "required": true}],
+      "result": [{"name": "results", "type": "array", "required": true}]
+    },
+    {
       "intent": "apps.search",
       "handoff": true,
       "params": [{"name": "query", "type": "string", "required": true}]
