@@ -29,6 +29,7 @@ namespace {
 const QString kAll = QStringLiteral("All");
 const QString kAppsInstall = QStringLiteral("apps.install");
 const QString kAppsSearch = QStringLiteral("apps.search");
+const QString kAppsInstallBatch = QStringLiteral("apps.installBatch");
 const QString kLocal = QStringLiteral("local");
 const QString kShell = QStringLiteral("main_ui");
 
@@ -441,14 +442,14 @@ bool AppManager::uninstall(const QString& name, const QString& repositoryUrl)
 
 bool AppManager::provides(const QString& intent)
 {
-    return intent == kAppsInstall || intent == kAppsSearch;
+    return intent == kAppsInstall || intent == kAppsInstallBatch || intent == kAppsSearch;
 }
 
 bool AppManager::deliver(const QString& intent, const QVariantMap& params, const QString& requester,
                          Respond respond)
 {
     if (!provides(intent) || !respond) return false;
-    if (intent == kAppsInstall && params.contains(QStringLiteral("names")))
+    if (intent == kAppsInstallBatch)
         return deliverBatch(params, requester, std::move(respond));
     if (intent == kAppsSearch) {
         closeDetails();
@@ -522,11 +523,11 @@ bool AppManager::deliverBatch(const QVariantMap& params, const QString& requeste
 
 bool AppManager::batchListed(const QString& repositoryUrl, const QStringList& names) const
 {
+    // Listed at all: whether each may install is runBatch()'s to say, when
+    // its turn comes (a module, or a repository turned off, never will).
     if (!m_catalog || !m_catalog->hasLoaded() || loading()) return false;
-    for (const QString& n : names) {
-        const int row = m_model->rowOf(n, repositoryUrl);
-        if (row < 0 || !isApp(m_model->rowAt(row)) || !fromEnabledSource(m_model->rowAt(row))) return false;
-    }
+    for (const QString& n : names)
+        if (m_model->rowOf(n, repositoryUrl) < 0) return false;
     return true;
 }
 
@@ -582,20 +583,28 @@ void AppManager::runBatch(const QString& repositoryUrl)
             result("not_listed");
             continue;
         }
+        const QVariantMap r = m_model->rowAt(row);
+        // Only an app from a repository that is on installs; one on disk
+        // already is left as it is: a batch installs, never upgrades.
+        if (!isApp(r) || !fromEnabledSource(r)) {
+            ++it->failed;
+            result("unavailable");
+            continue;
+        }
+        if (isInstalledRow(r)) {
+            ++it->done;
+            result("installed_already");
+            continue;
+        }
         it->current = name;   // before install(): its finished() may come at once
         if (install(name, repositoryUrl)) {
             emit batchesChanged();
             return;
         }
-        // Nothing to do: installed already, or it can't be installed here.
+        // It can't be installed here (no build for this system, or busy).
         it->current.clear();
-        if (isInstalledRow(m_model->rowAt(row))) {
-            ++it->done;
-            result("installed_already");
-        } else {
-            ++it->failed;
-            result("unavailable");
-        }
+        ++it->failed;
+        result("unavailable");
     }
     it->running = false;
     qInfo().noquote() << "AppManager: batch from" << repositoryUrl << "ended:" << it->done

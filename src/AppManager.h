@@ -129,8 +129,9 @@ public:
     // `repositoryUrl` when it has it as an app (the one it was picked from),
     // else the first repository that does, and for Basecamp's own request
     // (`requester` main_ui), the person's click there, install() too;
-    // apps.search {query}, the page searching for it. False for an intent it
-    // doesn't provide.
+    // apps.search {query}, the page searching for it; apps.installBatch
+    // {repositoryUrl, names}, only from Basecamp, answered when the batch is
+    // over with {results} (below). False for an intent it doesn't provide.
     using Respond = std::function<void(bool ok, const QString& error, const QVariantMap& result)>;
     static bool provides(const QString& intent);
     bool deliver(const QString& intent, const QVariantMap& params, const QString& requester,
@@ -138,8 +139,8 @@ public:
     // How long a delivery waits for the catalog.
     void setDeliveryTimeout(int ms) { m_deliveryTimeoutMs = ms; }
 
-    // A batch from Basecamp's link dialog (apps.install with `names`, only
-    // Basecamp's request): the apps of one repository the person checked
+    // A batch from Basecamp's link dialog (apps.installBatch, only Basecamp's
+    // request): the apps of one repository the person checked
     // there, installed one after another so Basecamp is asked about one at a
     // time. Each still asks Basecamp, which answers those its dialog approved.
     // Per repository URL: {state: "installing"|"done"|"failed", total, done,
@@ -222,7 +223,7 @@ private:
         Respond respond;
     };
     bool deliverBatch(const QVariantMap& params, const QString& requester, Respond respond);
-    // Every name is an app of `repositoryUrl` the list has now.
+    // Every name has a row of `repositoryUrl` in the list now.
     bool batchListed(const QString& repositoryUrl, const QStringList& names) const;
     void beginBatch(const QString& repositoryUrl, const QStringList& names, Respond respond);
     void runBatch(const QString& repositoryUrl);

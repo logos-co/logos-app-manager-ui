@@ -559,9 +559,10 @@ TEST(a_delivery_that_waits_too_long_fails_once) {
 // metadata.json declares them. packages.install is Package Manager's, as it
 // was before App Manager left Basecamp: Basecamp's Install for a package went
 // here, which shows only apps, and nothing came up.
-TEST(it_provides_apps_install_and_apps_search_as_it_declares) {
+TEST(it_provides_its_intents_as_it_declares) {
     CHECK(AppManager::provides(QStringLiteral("apps.install")));
     CHECK(AppManager::provides(QStringLiteral("apps.search")));
+    CHECK(AppManager::provides(QStringLiteral("apps.installBatch")));
     CHECK(!AppManager::provides(QStringLiteral("packages.install")));
     CHECK(!AppManager::provides(QStringLiteral("packages.show")));
 
@@ -572,7 +573,8 @@ TEST(it_provides_apps_install_and_apps_search_as_it_declares) {
         QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("provides")).toArray();
     for (const QJsonValue& v : provides) declared << v.toObject().value(QStringLiteral("intent")).toString();
     declared.sort();
-    CHECK_EQ(declared, (QStringList{QStringLiteral("apps.install"), QStringLiteral("apps.search")}));
+    CHECK_EQ(declared, (QStringList{QStringLiteral("apps.install"), QStringLiteral("apps.installBatch"),
+                                    QStringLiteral("apps.search")}));
 }
 
 TEST(apps_search_closes_the_details_and_searches) {
@@ -1486,8 +1488,7 @@ std::shared_ptr<BatchAnswer> shellAsksBatch(App& a, const QString& repositoryUrl
     auto answer = std::make_shared<BatchAnswer>();
     QVariantList list;
     for (const QString& n : names) list << n;
-    a.manager.deliver("apps.install",
-                      {{"name", names.value(0)}, {"repositoryUrl", repositoryUrl}, {"names", list}},
+    a.manager.deliver("apps.installBatch", {{"repositoryUrl", repositoryUrl}, {"names", list}},
                       requester, [answer](bool ok, const QString& e, const QVariantMap& result) {
                           answer->answered = true;
                           answer->ok = ok;
@@ -1622,7 +1623,8 @@ TEST(a_batch_refuses_what_is_malformed) {
 TEST(a_batch_waits_for_a_repository_just_added_then_counts_what_never_came) {
     App a;
     a.modules.catalog = {app(kDefault, "wallet_ui", "1.0.0", "W")};
-    a.manager.setBatchWaitTimeout(50);
+    // Long enough that the refresh below never races it on a busy runner.
+    a.manager.setBatchWaitTimeout(1000);
     a.manager.load();
     const auto answer = shellAsksBatch(a, kMine, {"a_ui", "ghost_ui"});
     CHECK(!answer->answered);   // not listed yet: it waits
@@ -1630,7 +1632,7 @@ TEST(a_batch_waits_for_a_repository_just_added_then_counts_what_never_came) {
     a.manager.refresh();
     SPIN(20);
     CHECK(a.basecamp.asked.isEmpty());   // ghost_ui still missing
-    SPIN(100);
+    for (int i = 0; i < 300 && a.basecamp.asked.isEmpty(); ++i) SPIN(10);   // the deadline
     CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("a_ui"));
     const QVariantMap b = a.manager.batches().value(kMine).toMap();
     CHECK_EQ(b.value("total").toInt(), 2);
@@ -1645,13 +1647,87 @@ TEST(a_batch_waits_for_a_repository_just_added_then_counts_what_never_came) {
 
 TEST(a_batch_that_lists_nothing_at_its_deadline_is_refused) {
     App a;
-    a.manager.setBatchWaitTimeout(30);
+    a.manager.setBatchWaitTimeout(10);
     a.manager.load();
     const auto answer = shellAsksBatch(a, kMine, {"ghost_ui"});
     CHECK(!answer->answered);
-    SPIN(80);
+    for (int i = 0; i < 300 && !answer->answered; ++i) SPIN(10);
     CHECK(answer->answered && !answer->ok);
     CHECK(a.basecamp.asked.isEmpty());
+}
+
+// An app on disk already is left as it is, even with a newer release: a
+// batch installs, and never asks Basecamp to upgrade.
+TEST(a_batch_leaves_an_installed_app_as_it_is) {
+    App a;
+    a.modules.catalog = {app(kMine, "a_ui", "1.1.0", "A2"), app(kMine, "b_ui", "1.0.0", "B")};
+    a.modules.addInstalled("a_ui", "1.0.0", "A1");
+    a.modules.serve("b_ui", "1.0.0", "B");
+    a.manager.load();
+    const auto answer = shellAsksBatch(a, kMine, {"a_ui", "b_ui"});
+    // Basecamp is asked about b_ui alone.
+    CHECK_EQ(a.basecamp.asked.size(), 1);
+    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("b_ui"));
+    a.basecamp.waiting.takeFirst()(approvingAll("", a.lastParams()));
+    SPIN(50);
+    CHECK(answer->answered && answer->ok);
+    CHECK_EQ(answer->outcomeOf("a_ui"), QStringLiteral("installed_already"));
+    CHECK_EQ(answer->outcomeOf("b_ui"), QStringLiteral("installed"));
+    CHECK_EQ(a.changes(), QStringList{"install b_ui"});
+}
+
+// A core module, though its repository lists it, is no app to install.
+TEST(a_batch_naming_a_module_answers_unavailable) {
+    App a;
+    a.modules.catalog = {catalogRow(kMine, "notes_module", "1.0.0", "M", {}, kHere, "core"),
+                         app(kMine, "b_ui", "1.0.0", "B")};
+    a.modules.serve("b_ui", "1.0.0", "B");
+    a.manager.load();
+    const auto answer = shellAsksBatch(a, kMine, {"notes_module", "b_ui"});
+    CHECK_EQ(a.basecamp.asked.size(), 1);
+    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("b_ui"));
+    a.basecamp.waiting.takeFirst()(approvingAll("", a.lastParams()));
+    SPIN(50);
+    CHECK(answer->answered && answer->ok);
+    CHECK_EQ(answer->outcomeOf("notes_module"), QStringLiteral("unavailable"));
+    CHECK_EQ(answer->outcomeOf("b_ui"), QStringLiteral("installed"));
+}
+
+// From a repository the person turned off, nothing installs.
+TEST(a_batch_from_a_repository_turned_off_installs_nothing) {
+    App a;
+    a.modules.repositories[1] = QVariantMap{{"url", kMine}, {"displayName", "Mine"}, {"enabled", false}};
+    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A")};
+    a.manager.setBatchWaitTimeout(10);
+    a.manager.load();
+    const auto answer = shellAsksBatch(a, kMine, {"a_ui"});
+    for (int i = 0; i < 300 && !answer->answered; ++i) SPIN(10);
+    CHECK(answer->answered && answer->ok);
+    CHECK_EQ(answer->outcomeOf("a_ui"), QStringLiteral("unavailable"));
+    CHECK(a.basecamp.asked.isEmpty());
+    CHECK(a.changes().isEmpty());
+}
+
+// apps.install keeps its own contract: one app, answered at once, with no
+// result. Names it carries besides are not a batch.
+TEST(apps_install_with_names_is_still_one_app) {
+    App a;
+    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A"), app(kMine, "b_ui", "1.0.0", "B")};
+    a.manager.load();
+    bool answered = false, ok = false;
+    QVariantMap result{{"x", 1}};
+    a.manager.deliver("apps.install",
+                      {{"name", "a_ui"}, {"repositoryUrl", kMine}, {"names", QVariantList{"a_ui", "b_ui"}}},
+                      "main_ui", [&](bool o, const QString&, const QVariantMap& r) {
+                          answered = true;
+                          ok = o;
+                          result = r;
+                      });
+    CHECK(answered && ok);
+    CHECK(result.isEmpty());
+    CHECK_EQ(a.basecamp.asked.size(), 1);
+    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("a_ui"));
+    CHECK(a.manager.batches().isEmpty());
 }
 
 CHECK_MAIN()
