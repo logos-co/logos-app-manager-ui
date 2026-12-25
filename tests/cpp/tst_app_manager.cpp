@@ -564,11 +564,258 @@ TEST(it_provides_apps_install_and_apps_search_as_it_declares) {
     QFile metadata(QStringLiteral(APP_SOURCE_DIR "/../metadata.json"));
     CHECK(metadata.open(QIODevice::ReadOnly));
     QStringList declared;
+    QStringList installParams;
     const QJsonArray provides =
         QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("provides")).toArray();
-    for (const QJsonValue& v : provides) declared << v.toObject().value(QStringLiteral("intent")).toString();
+    for (const QJsonValue& v : provides) {
+        const QJsonObject entry = v.toObject();
+        const QString intent = entry.value(QStringLiteral("intent")).toString();
+        declared << intent;
+        if (intent == QLatin1String("apps.install")) {
+            for (const QJsonValue& p : entry.value(QStringLiteral("params")).toArray()) {
+                const QJsonObject param = p.toObject();
+                const QString name = param.value(QStringLiteral("name")).toString();
+                CHECK_EQ(param.value(QStringLiteral("type")).toString(), QStringLiteral("string"));
+                if (name == QLatin1String("version") || name == QLatin1String("rootHash"))
+                    CHECK(!param.value(QStringLiteral("required")).toBool());
+                installParams << name;
+            }
+        }
+    }
     declared.sort();
     CHECK_EQ(declared, (QStringList{QStringLiteral("apps.install"), QStringLiteral("apps.search")}));
+    CHECK_EQ(installParams, (QStringList{QStringLiteral("name"), QStringLiteral("repositoryUrl"),
+                                         QStringLiteral("version"), QStringLiteral("rootHash")}));
+}
+
+// A pinned apps.install (version and/or rootHash) opens that exact release
+// from that repository, with that version selected so Install installs it.
+TEST(a_pinned_request_picks_the_repository_and_version) {
+    const QString kDef2(64, QLatin1Char('1'));
+    const QString kDef1(64, QLatin1Char('2'));
+    const QString kMine2(64, QLatin1Char('a'));
+    const QString kMine1(64, QLatin1Char('b'));
+    App a;
+    a.modules.catalog = {
+        withOlderVersion(app(kDefault, "vesting_ui", "2.0.0", kDef2), "1.0.0", kDef1),
+        withOlderVersion(app(kMine, "vesting_ui", "2.0.0", kMine2), "1.0.0", kMine1),
+    };
+    a.manager.load();
+
+    // Another app pinning both version and rootHash: shows it at that version,
+    // asks Basecamp nothing until the person clicks Install.
+    Responses r;
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine},
+                             {"version", "1.0.0"}, {"rootHash", kMine1}},
+                            "registry_ui", r.respond()));
+    CHECK_EQ(r.got.size(), 1);
+    CHECK(r.got.first().first);
+    CHECK(r.got.first().second.isEmpty());
+    CHECK(a.basecamp.asked.isEmpty());
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kMine);
+    CHECK_EQ(a.manager.details().value("version").toString(), QStringLiteral("1.0.0"));
+    CHECK_EQ(a.manager.details().value("hash").toString(), kMine1);
+    CHECK_EQ(a.manager.details().value("selectedVersionIndex").toInt(), 1);
+
+    CHECK(a.manager.install("vesting_ui", kMine));
+    CHECK_EQ(a.lastIntent(), QString(Consent::kConfirmInstall));
+    CHECK_EQ(a.lastParams().value("repositoryUrl").toString(), kMine);
+    CHECK_EQ(a.lastParams().value("version").toString(), QStringLiteral("1.0.0"));
+    a.basecamp.waiting.takeFirst()(fakes::refuse("cancelled"));
+    SPIN(10);
+    a.manager.closeDetails();
+
+    // Pinning by rootHash alone picks the matching version.
+    r.got.clear();
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"rootHash", kMine1}},
+                            "registry_ui", r.respond()));
+    CHECK_EQ(r.got.size(), 1);
+    CHECK(r.got.first().first);
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kMine);
+    CHECK_EQ(a.manager.details().value("version").toString(), QStringLiteral("1.0.0"));
+    CHECK_EQ(a.manager.details().value("hash").toString(), kMine1);
+    a.manager.closeDetails();
+
+    // Pinning by version alone picks that version in that repository.
+    r.got.clear();
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "1.0.0"}},
+                            "registry_ui", r.respond()));
+    CHECK_EQ(r.got.size(), 1);
+    CHECK(r.got.first().first);
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kMine);
+    CHECK_EQ(a.manager.details().value("version").toString(), QStringLiteral("1.0.0"));
+    a.manager.closeDetails();
+
+    // Basecamp's own pinned request installs that exact version too.
+    r.got.clear();
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kDefault},
+                             {"version", "1.0.0"}, {"rootHash", kDef1}},
+                            "main_ui", r.respond()));
+    CHECK_EQ(r.got.size(), 1);
+    CHECK(r.got.first().first);
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kDefault);
+    CHECK_EQ(a.manager.details().value("version").toString(), QStringLiteral("1.0.0"));
+    CHECK_EQ(a.lastParams().value("repositoryUrl").toString(), kDefault);
+    CHECK_EQ(a.lastParams().value("version").toString(), QStringLiteral("1.0.0"));
+}
+
+// A pinned request never falls back to another repository that happens to
+// list an app with the same name; unpinned still does.
+TEST(a_pinned_request_refuses_fallback_to_another_repository) {
+    const QString kRoot(64, QLatin1Char('a'));
+    App a;
+    a.modules.catalog = {app(kDefault, "vesting_ui", "1.0.0", kRoot)};
+    a.manager.load();
+
+    for (const QString& repo : {kMine, QStringLiteral("https://elsewhere")}) {
+        Responses r;
+        CHECK(a.manager.deliver("apps.install",
+                                {{"name", "vesting_ui"}, {"repositoryUrl", repo},
+                                 {"version", "1.0.0"}, {"rootHash", kRoot}},
+                                "registry_ui", r.respond()));
+        CHECK_EQ(r.got.size(), 1);
+        CHECK(!r.got.first().first);
+        CHECK_EQ(r.got.first().second, QStringLiteral("failed"));
+        CHECK(a.manager.details().isEmpty());
+        CHECK(a.basecamp.asked.isEmpty());
+    }
+
+    // Without version or rootHash, the unpinned fallback is unchanged.
+    Responses unpinned;
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine}},
+                            "registry_ui", unpinned.respond()));
+    CHECK_EQ(unpinned.got.size(), 1);
+    CHECK(unpinned.got.first().first);
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kDefault);
+    a.manager.closeDetails();
+
+    // A disabled repository is refused too, even when it lists that exact release.
+    a.modules.repositories[1] = QVariantMap{{"url", kMine}, {"displayName", "Mine"}, {"enabled", false}};
+    a.modules.catalog = {app(kDefault, "vesting_ui", "1.0.0", kRoot),
+                         app(kMine, "vesting_ui", "1.0.0", kRoot)};
+    a.manager.refresh();
+    Responses disabled;
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine},
+                             {"version", "1.0.0"}, {"rootHash", kRoot}},
+                            "registry_ui", disabled.respond()));
+    CHECK_EQ(disabled.got.size(), 1);
+    CHECK(!disabled.got.first().first);
+    CHECK_EQ(disabled.got.first().second, QStringLiteral("failed"));
+    CHECK(a.manager.details().isEmpty());
+    CHECK(a.basecamp.asked.isEmpty());
+
+    // A non-app package in that repository is refused too, without falling back.
+    a.modules.repositories[1] = QVariantMap{{"url", kMine}, {"displayName", "Mine"}};
+    a.modules.catalog = {app(kDefault, "vesting_ui", "1.0.0", kRoot),
+                         catalogRow(kMine, "vesting_ui", "1.0.0", kRoot, {}, kHere, "core")};
+    a.manager.refresh();
+    Responses nonApp;
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine},
+                             {"version", "1.0.0"}, {"rootHash", kRoot}},
+                            "registry_ui", nonApp.respond()));
+    CHECK_EQ(nonApp.got.size(), 1);
+    CHECK(!nonApp.got.first().first);
+    CHECK_EQ(nonApp.got.first().second, QStringLiteral("failed"));
+    CHECK(a.manager.details().isEmpty());
+    CHECK(a.basecamp.asked.isEmpty());
+}
+
+// A root or version that does not match a release in that repository fails
+// and shows nothing.
+TEST(a_pinned_request_refuses_a_root_or_version_mismatch) {
+    const QString kMine2(64, QLatin1Char('a'));
+    const QString kMine1(64, QLatin1Char('b'));
+    const QString kOther(64, QLatin1Char('c'));
+    App a;
+    a.modules.catalog = {
+        app(kDefault, "vesting_ui", "1.0.0", kOther),
+        withOlderVersion(app(kMine, "vesting_ui", "2.0.0", kMine2), "1.0.0", kMine1),
+    };
+    a.manager.load();
+
+    const QList<QVariantMap> bad = {
+        // Different root in kMine (even though kDefault has kOther).
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "1.0.0"}, {"rootHash", kOther}},
+        // Uppercase hex is not an exact match.
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "1.0.0"}, {"rootHash", kMine1.toUpper()}},
+        // Version and rootHash from two different releases.
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "1.0.0"}, {"rootHash", kMine2}},
+        // Version not listed in kMine.
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "0.9.0"}, {"rootHash", kMine1}},
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"version", "0.9.0"}},
+        // rootHash alone not listed in kMine (only in kDefault).
+        QVariantMap{{"name", "vesting_ui"}, {"repositoryUrl", kMine}, {"rootHash", kOther}},
+    };
+    for (const QVariantMap& params : bad) {
+        Responses r;
+        CHECK(a.manager.deliver("apps.install", params, "registry_ui", r.respond()));
+        CHECK_EQ(r.got.size(), 1);
+        CHECK(!r.got.first().first);
+        CHECK_EQ(r.got.first().second, QStringLiteral("failed"));
+        CHECK(a.manager.details().isEmpty());
+        CHECK(a.basecamp.asked.isEmpty());
+    }
+}
+
+// No pin without repositoryUrl, before or after the catalog loads.
+TEST(a_pinned_request_requires_a_repository_url) {
+    const QString kRoot(64, QLatin1Char('a'));
+    App cold;
+    cold.modules.catalog = {app(kDefault, "vesting_ui", "1.0.0", kRoot)};
+    Responses beforeLoad;
+    CHECK(cold.manager.deliver("apps.install",
+                               {{"name", "vesting_ui"}, {"rootHash", kRoot}},
+                               "registry_ui", beforeLoad.respond()));
+    CHECK_EQ(beforeLoad.got.size(), 1);
+    CHECK(!beforeLoad.got.first().first);
+    CHECK_EQ(beforeLoad.got.first().second, QStringLiteral("failed"));
+
+    App a;
+    a.modules.catalog = {app(kDefault, "vesting_ui", "1.0.0", kRoot)};
+    a.manager.load();
+    const QList<QVariantMap> missingRepo = {
+        QVariantMap{{"name", "vesting_ui"}, {"version", "1.0.0"}},
+        QVariantMap{{"name", "vesting_ui"}, {"rootHash", kRoot}},
+        QVariantMap{{"name", "vesting_ui"}, {"version", "1.0.0"}, {"rootHash", kRoot}},
+    };
+    for (const QVariantMap& params : missingRepo) {
+        Responses r;
+        CHECK(a.manager.deliver("apps.install", params, "registry_ui", r.respond()));
+        CHECK_EQ(r.got.size(), 1);
+        CHECK(!r.got.first().first);
+        CHECK_EQ(r.got.first().second, QStringLiteral("failed"));
+        CHECK(a.manager.details().isEmpty());
+        CHECK(a.basecamp.asked.isEmpty());
+    }
+}
+
+TEST(a_pinned_delivery_waits_for_the_catalog_then_selects_its_release) {
+    const QString kMine2(64, QLatin1Char('a'));
+    const QString kMine1(64, QLatin1Char('b'));
+    App a;
+    a.modules.catalog = {
+        withOlderVersion(app(kMine, "vesting_ui", "2.0.0", kMine2), "1.0.0", kMine1),
+    };
+    Responses r;
+    CHECK(a.manager.deliver("apps.install",
+                            {{"name", "vesting_ui"}, {"repositoryUrl", kMine},
+                             {"version", "1.0.0"}, {"rootHash", kMine1}},
+                            "registry_ui", r.respond()));
+    CHECK(r.got.isEmpty());
+    a.manager.load();
+    CHECK_EQ(r.got.size(), 1);
+    CHECK(r.got.first().first);
+    CHECK_EQ(a.manager.details().value("repositoryUrl").toString(), kMine);
+    CHECK_EQ(a.manager.details().value("version").toString(), QStringLiteral("1.0.0"));
+    CHECK_EQ(a.manager.details().value("hash").toString(), kMine1);
+    CHECK(a.basecamp.asked.isEmpty());
 }
 
 TEST(apps_search_closes_the_details_and_searches) {
